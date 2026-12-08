@@ -118,6 +118,7 @@ the values show the available quantization tags for each board:
 | LLM | [Qwen2 0.5B Instruct](models/llm/qwen2-0.5b-instruct) | `w4a16-g128`, `w8a8` | `w8a8` |
 | LLM | [Qwen3 1.7B](models/llm/qwen3-1.7b) | `w4a16`, `w4a16-g128`, `w8a8` | `w8a8` |
 | LLM | [Qwen3 4B](models/llm/qwen3-4b) | `w4a16`, `w4a16-g128`, `w8a8` | `w8a8` |
+| LLM | [Qwen3 0.6B](models/llm/qwen3-0.6b) | `w4a16-g128`, `w8a8` | — |
 | LLM | [DeepSeek R1 Distill Qwen 1.5B](models/llm/deepseek-r1-distill-qwen-1.5b) | `w4a16-g128`, `w8a8` | `w8a8` |
 | LLM | [Gemma 4 E2B IT](models/llm/gemma-4-e2b-it) | `w4a16-g128`, `w8a8` | `w8a8` |
 | LLM | [Gemma 3 4B IT](models/llm/gemma-3-4b-it) | `w4a16`, `w8a8` | `w8a8` |
@@ -132,10 +133,14 @@ the values show the available quantization tags for each board:
 | VLM | [Qwen3-VL 4B Instruct](models/vlm/qwen3-vl-4b-instruct) | `w4a16-g128`, `w8a8` | `w8a8` |
 | VLM | [Qwen3.5 2B](models/vlm/qwen3.5-2b) | `w4a16-g128`, `w8a8` | `w8a8` |
 | VLM | [Qwen3.5 4B](models/vlm/qwen3.5-4b) | `w4a16-g128`, `w8a8` | `w8a8` |
+| VLM | [Qwen3.5 0.8B](models/vlm/qwen3.5-0.8b) | `w4a16-g128`, `w8a8` | — |
+| VLM | [Qwen3.5 9B](models/vlm/qwen3.5-9b) | — | `w8a8-g512` |
+| VLM | [Gemma 4 E2B IT 8K preview](models/vlm/gemma-4-e2b-it-8k) | `w4a16-g128`, `w8a8` | `w8a8` |
 
-The Gemma 4 VLM definitions for RK3576 retain upstream's preview status:
-vision accuracy is reduced, and the W8A8 artifact also fails exact recall.
-See the definition comments and linked model card before selecting them.
+The Gemma 4 VLM definitions under `gemma-4-e2b-it` use the existing 4K
+artifacts. The RK3576 variants have reduced vision accuracy, and RK3576 W8A8
+also fails exact recall. The separate 8K previews have their own evaluation
+results in the model definition comments.
 
 Published image names follow this pattern:
 

@@ -54,7 +54,14 @@ curl http://localhost:8001/api/chat \
 docker buildx build --platform linux/arm64 -f docker/Dockerfile -t rkllm:env --load .
 ```
 
-To publish a model image, download its artifacts into `models/.build/` and
-build `docker/Dockerfile.model` with `BASE_IMAGE`, `MODEL_KIND`, `MODEL_FILE`,
-and `TARGET_PLATFORM`. GitHub Actions automates this from the `.env` files in
-`models/llm/`.
+To build a model image manually, create the three staging directories:
+
+```bash
+mkdir -p models/.build/{language,vision,audio}/app/models
+```
+
+Place the language artifact in `models/.build/language/app/models/`. Add any
+vision or audio encoder to its corresponding directory and keep unused
+directories empty. Build `docker/Dockerfile.model` with `BASE_IMAGE` and the
+artifact filenames and runtime settings from the model definition. GitHub
+Actions automates this from the `.env` files in `models/`.

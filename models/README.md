@@ -76,6 +76,11 @@ plus `VLM_MODEL_FAMILY=gemma4`, `VLM_IMAGE_SIZE=480`, and
 `RKLLM_EMBED_FLASH=1`. Qwen2.5-VL and Qwen3-VL definitions use
 `VLM_IMAGE_SIZE=448`. The workflow passes these settings into each model image.
 
+Qwen3.5 0.8B VLM definitions target RK3576, while Qwen3.5 9B has an RK3588
+W8A8-g512 definition. Qwen3 0.6B is configured for RK3576. The Gemma 4 8K
+previews use the model ID `gemma-4-e2b-it-8k`. The existing 4K artifacts
+use `gemma-4-e2b-it`.
+
 ## Build model images
 
 Use **Actions → Build model images**:
@@ -87,6 +92,11 @@ Use **Actions → Build model images**:
 
 For private or temporary artifacts, provide the URL override in the workflow
 and configure `MODEL_DOWNLOAD_TOKEN` as a repository secret when needed.
+
+The workflow stages language, vision, and audio artifacts separately under
+`models/.build/<language|vision|audio>/app/models/`. The model Dockerfile copies
+these as independent layers so variants with an identical encoder can reuse
+that layer.
 
 Published images use separate namespaces and `<platform>-<quantization>` tags:
 
