@@ -1,0 +1,95 @@
+name: Publish RKLLM3 RK3572 model
+
+on:
+  workflow_run:
+    workflows: ["Build RKLLM3 RK3572 environment image"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: Native environment image tag
+        default: env-rk3572-1.1.0
+        required: true
+        type: string
+      model_id:
+        description: Model directory name, or all
+        default: all
+        type: string
+      quantization:
+        description: Quantization definition name, or all
+        default: all
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: rkllm3-rk3572-model-publication
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.models.outputs.matrix }}
+      count: ${{ steps.models.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Discover board-validated RK3572 definitions
+        id: models
+        env:
+          MODEL_FILTER: ${{ inputs.model_id || 'all' }}
+          QUANTIZATION_FILTER: ${{ inputs.quantization || 'all' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODEL_FILTER" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
+          [[ "$QUANTIZATION_FILTER" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
+          entries='[]'
+          while IFS= read -r definition; do
+            grep -qx 'ARTIFACT_SOURCE=huggingface' "$definition" || continue
+            grep -qx 'VALIDATION_STATUS=passed' "$definition" || continue
+            relative=${definition#rkllm3/models/llm/}
+            model_id=${relative%%/*}
+            quantization=${relative##*/}
+            quantization=${quantization%.env}
+            [[ "$MODEL_FILTER" == all || "$MODEL_FILTER" == "$model_id" ]] || continue
+            [[ "$QUANTIZATION_FILTER" == all || "$QUANTIZATION_FILTER" == "$quantization" ]] || continue
+            entries=$(jq -c --arg model_id "$model_id" --arg quantization "$quantization" '. + [{model_id:$model_id,quantization:$quantization}]' <<< "$entries")
+          done < <(find rkllm3/models/llm -path '*/rk3572/*.env' -type f | sort)
+          echo "matrix=$(jq -c '{include:.}' <<< "$entries")" >> "$GITHUB_OUTPUT"
+          count=$(jq length <<< "$entries")
+          [[ "$count" -gt 0 ]] || { echo "No board-validated RK3572 definitions matched." >&2; exit 1; }
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: discover
+    if: needs.discover.outputs.count != '0'
+    name: ${{ matrix.model_id }} rk3572-${{ matrix.quantization }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: rkllm3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Download pinned Hugging Face artifacts and publish shared-layer image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          BASE_TAG: ${{ inputs.base_tag || format('env-rk3572-{0}', github.event.workflow_run.head_sha) }}
+          MODEL_ID: ${{ matrix.model_id }}
+          QUANTIZATION: ${{ matrix.quantization }}
+        run: bash scripts/publish-rk3572-model.sh

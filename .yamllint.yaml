@@ -1,0 +1,7 @@
+# Project YAML style: workflow run blocks keep long shell lines on one line.
+extends: default
+rules:
+  line-length: disable
+  document-start: disable
+  truthy:
+    allowed-values: ['true', 'false', 'on', 'off']

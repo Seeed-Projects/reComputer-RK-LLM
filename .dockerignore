@@ -10,3 +10,4 @@ models/**/*.rkllm
 !models/.build/
 !models/.build/**
 tools
+rkllm3

@@ -1,0 +1,213 @@
+name: Build RKLLM3 model images
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "Build all RK182x models, one model, or one configuration"
+        required: true
+        default: all
+        type: choice
+        options: [all, model, configuration]
+      model_id:
+        description: "Model directory name for model or configuration scope"
+        required: false
+        default: minicpm5-2b
+        type: string
+      platform:
+        description: "Target for configuration scope"
+        required: false
+        default: all
+        type: choice
+        options: [all, rk1820, rk1828]
+      quantization:
+        description: "Quantization definition name for configuration scope"
+        required: false
+        default: w4a16
+        type: string
+      base_tag:
+        description: "RK182x environment image tag"
+        required: true
+        default: env-latest
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: rkllm3-model-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.models.outputs.matrix }}
+      base_image: ${{ steps.base.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Discover model configurations
+        id: models
+        shell: bash
+        env:
+          BUILD_SCOPE: ${{ inputs.scope }}
+          INPUT_MODEL_ID: ${{ inputs.model_id }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
+          INPUT_QUANTIZATION: ${{ inputs.quantization }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_SCOPE" =~ ^(all|model|configuration)$ ]]
+          if [[ "$BUILD_SCOPE" != "all" ]]; then
+            [[ "$INPUT_MODEL_ID" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
+            test -d "rkllm3/models/llm/$INPUT_MODEL_ID"
+          fi
+          if [[ "$BUILD_SCOPE" == "configuration" ]]; then
+            [[ "$INPUT_PLATFORM" =~ ^(all|rk1820|rk1828)$ ]]
+            [[ "$INPUT_QUANTIZATION" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
+          fi
+
+          entries='[]'
+          while IFS= read -r definition; do
+            # RK3572 uses its native 1.1.x environment and dedicated publisher.
+            if [[ "$definition" == */rk3572/* ]]; then continue; fi
+            relative="${definition#rkllm3/models/llm/}"
+            model_id="${relative%%/*}"
+            remainder="${relative#*/}"
+            platform="${remainder%%/*}"
+            quantization="${remainder##*/}"
+            quantization="${quantization%.env}"
+            if [[ "$BUILD_SCOPE" == "model" && "$model_id" != "$INPUT_MODEL_ID" ]]; then continue; fi
+            if [[ "$BUILD_SCOPE" == "configuration" && ( "$model_id" != "$INPUT_MODEL_ID" || ( "$INPUT_PLATFORM" != "all" && "$platform" != "$INPUT_PLATFORM" ) || "$quantization" != "$INPUT_QUANTIZATION" ) ]]; then continue; fi
+            entries="$(jq -c --arg model_id "$model_id" --arg platform "$platform" --arg quantization "$quantization" '. + [{model_id: $model_id, platform: $platform, quantization: $quantization}]' <<< "$entries")"
+          done < <(find rkllm3/models/llm -mindepth 3 -maxdepth 3 -type f -name '*.env' -print | sort)
+
+          [[ "$(jq 'length' <<< "$entries")" -gt 0 ]] || { echo "No model configurations found." >&2; exit 1; }
+          jq -r '.[] | "- llm/\(.model_id):\(.platform)-\(.quantization)"' <<< "$entries"
+          echo "matrix=$(jq -c '{include: .}' <<< "$entries")" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve runtime image for all variants
+        id: base
+        shell: bash
+        env:
+          INPUT_BASE_TAG: ${{ inputs.base_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_BASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/rkllm3"
+          digest="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$INPUT_BASE_TAG" | jq -er '.digest')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Using $image@$digest for all model images"
+          echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.model_id }}:${{ matrix.platform }}-${{ matrix.quantization }}
+    needs: discover
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read and validate model definition
+        id: model
+        shell: bash
+        run: |
+          set -euo pipefail
+          definition="rkllm3/models/llm/${{ matrix.model_id }}/${{ matrix.platform }}/${{ matrix.quantization }}.env"
+          test -f "$definition"
+          set -a
+          # shellcheck source=/dev/null
+          source "$definition"
+          set +a
+
+          for name in MODEL WEIGHT VOCAB EMBED; do
+            url_name="${name}_URL"
+            file_name="${name}_FILE"
+            sha_name="${name}_SHA256"
+            test -n "${!url_name:-}"
+            [[ "${!file_name:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+            [[ "${!sha_name:-}" =~ ^[a-f0-9]{64}$ ]]
+          done
+          test -n "${RKNN3_TOOLKIT_VERSION:-}"
+          test -n "${MODEL_ALIAS:-}"
+
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/rkllm3/llm/${{ matrix.model_id }}"
+          {
+            echo "image=$image"
+            echo "model_url=$MODEL_URL"
+            echo "model_file=$MODEL_FILE"
+            echo "model_sha=$MODEL_SHA256"
+            echo "weight_url=$WEIGHT_URL"
+            echo "weight_file=$WEIGHT_FILE"
+            echo "weight_sha=$WEIGHT_SHA256"
+            echo "vocab_url=$VOCAB_URL"
+            echo "vocab_file=$VOCAB_FILE"
+            echo "vocab_sha=$VOCAB_SHA256"
+            echo "embed_url=$EMBED_URL"
+            echo "embed_file=$EMBED_FILE"
+            echo "embed_sha=$EMBED_SHA256"
+            echo "toolkit_version=$RKNN3_TOOLKIT_VERSION"
+            echo "model_alias=$MODEL_ALIAS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify model artifacts
+        shell: bash
+        env:
+          MODEL_DOWNLOAD_TOKEN: ${{ secrets.MODEL_DOWNLOAD_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p rkllm3/models/.build
+          download() {
+            local url="$1" file="$2" sha="$3"
+            local args=(--fail --location --retry 3 --output "rkllm3/models/.build/$file")
+            [[ -z "$MODEL_DOWNLOAD_TOKEN" ]] || args+=(--header "Authorization: Bearer $MODEL_DOWNLOAD_TOKEN")
+            curl "${args[@]}" "$url"
+            echo "$sha  rkllm3/models/.build/$file" | sha256sum --check --strict
+          }
+          download "${{ steps.model.outputs.model_url }}" "${{ steps.model.outputs.model_file }}" "${{ steps.model.outputs.model_sha }}"
+          download "${{ steps.model.outputs.weight_url }}" "${{ steps.model.outputs.weight_file }}" "${{ steps.model.outputs.weight_sha }}"
+          download "${{ steps.model.outputs.vocab_url }}" "${{ steps.model.outputs.vocab_file }}" "${{ steps.model.outputs.vocab_sha }}"
+          download "${{ steps.model.outputs.embed_url }}" "${{ steps.model.outputs.embed_file }}" "${{ steps.model.outputs.embed_sha }}"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push model image
+        uses: docker/build-push-action@v6
+        with:
+          context: rkllm3
+          file: rkllm3/docker/Dockerfile.model
+          platforms: linux/arm64
+          push: true
+          build-args: |
+            BASE_IMAGE=${{ needs.discover.outputs.base_image }}
+            MODEL_ID=${{ matrix.model_id }}:${{ matrix.platform }}-${{ matrix.quantization }}
+            MODEL_FILE=${{ steps.model.outputs.model_file }}
+            WEIGHT_FILE=${{ steps.model.outputs.weight_file }}
+            VOCAB_FILE=${{ steps.model.outputs.vocab_file }}
+            EMBED_FILE=${{ steps.model.outputs.embed_file }}
+            TARGET_PLATFORM=${{ matrix.platform }}
+            QUANTIZATION=${{ matrix.quantization }}
+            RKNN3_TOOLKIT_VERSION=${{ steps.model.outputs.toolkit_version }}
+            MODEL_ALIAS=${{ steps.model.outputs.model_alias }}
+          tags: |
+            ${{ steps.model.outputs.image }}:${{ matrix.platform }}-${{ matrix.quantization }}
+            ${{ steps.model.outputs.image }}:${{ matrix.platform }}-${{ matrix.quantization }}-${{ github.sha }}
+          cache-from: type=gha,scope=rkllm3-${{ matrix.model_id }}-${{ matrix.platform }}-${{ matrix.quantization }}
+          cache-to: type=gha,mode=max,scope=rkllm3-${{ matrix.model_id }}-${{ matrix.platform }}-${{ matrix.quantization }}

@@ -49,6 +49,14 @@ Thumbs.db
 *.h5
 *.pt
 
+# RKLLM3 (RKNN3) build artifacts and fetched native runtime
+rkllm3/models/.build/
+rkllm3/models/**/*.rknn
+rkllm3/models/**/*.weight
+rkllm3/models/**/*.gguf
+rkllm3/runtime/rk3572/
+rk3572-test-results/
+
 # Project specific
 *.rkllm
 models/.build/

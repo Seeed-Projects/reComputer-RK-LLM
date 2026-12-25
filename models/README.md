@@ -1,5 +1,10 @@
 # Model definitions
 
+These definitions are the **RKNN2 generation** (RK3576/RK3588, RKLLM v1.3.1).
+RKNN3 models for RK1820/RK1828/RK3572 live in the separate
+[`rkllm3/models/`](../rkllm3/models/README.md) tree and are built by the
+`rkllm3-*` workflows.
+
 Model metadata is organized as:
 
 ```text

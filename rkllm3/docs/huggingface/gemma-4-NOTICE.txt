@@ -1,0 +1,8 @@
+Gemma 4 was developed by Google DeepMind.
+Original model: https://huggingface.co/google/gemma-4-E2B-it
+Original revision: 4adf15748de9e1a0097b6274cee9c15836c41c37
+The original model card declares the Apache License, Version 2.0.
+
+This distribution converts and quantizes the instruction-tuned text tower
+for RK3572 using RKNN3 Toolkit 1.1.0, W4A16, and 1,024-token context.
+Image and audio encoders are omitted. These are modified deployment artifacts.

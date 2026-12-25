@@ -11,6 +11,10 @@ vision-language models (VLMs) on Seeed Studio reComputer boards with Rockchip
 RK3576 and RK3588-family processors. The bundled servers expose
 OpenAI-compatible APIs, with an Ollama-compatible chat endpoint for LLMs.
 
+RKNN3-generation hardware (RK1820/RK1828 PCIe accelerators and the RK3572
+NPU) is supported through the separate [`rkllm3/`](rkllm3/README.md) subtree,
+which packages Rockchip's `rkllm3-server` with the RKNN3 v1.1.0 runtime.
+
 ## reComputer AI Lab
 
 reComputer AI Lab is Seeed Studio's platform for discovering and deploying
@@ -32,6 +36,7 @@ The containers need access to the board's NPU devices.
 
 - [LLM deployment](docs/LLM.md)
 - [VLM deployment](docs/VLM.md)
+- [RKLLM3 deployment (RK182x / RK3572)](rkllm3/README.md)
 
 ## Architecture
 
@@ -151,6 +156,39 @@ ghcr.io/seeed-projects/recomputer-rk-llm/<type>/<model-id>:<platform>-<quantizat
 To build a published model image, run [Build RKLLM model images](https://github.com/Seeed-Projects/reComputer-RK-LLM/actions/workflows/build-model-images.yml)
 and select the desired scope, model, platform, and quantization.
 
+## RKLLM3 models (RK182x / RK3572)
+
+The [`rkllm3/`](rkllm3/README.md) subtree adds the RKNN3 generation: RK1820
+and RK1828 PCIe accelerators (host transfer proxy) and RK3572 boards (native
+`/dev/rknpu3` runtime). It is fully separate from the RKNN2 code above —
+its own Dockerfiles, runtime, model definitions, scripts, and workflows —
+and publishes into a dedicated image namespace:
+
+```text
+ghcr.io/seeed-projects/recomputer-rk-llm/rkllm3/llm/<model-id>:<platform>-<quantization>
+```
+
+| Type | Model | RK1820 | RK1828 | RK3572 |
+| --- | --- | --- | --- | --- |
+| LLM | [MiniCPM5-2B](rkllm3/models/llm/minicpm5-2b) | `w4a16` | `w4a16` | — |
+| LLM | [Gemma 4 E2B IT (text)](rkllm3/models/llm/gemma-4-e2b-it) | — | — | `w4a16` |
+
+Example (MiniCPM5-2B on RK1820; the host must run `rknn3.service`):
+
+```bash
+sudo docker run --rm -it \
+  --name rkllm3 \
+  --privileged \
+  --network host \
+  -v /dev:/dev \
+  ghcr.io/seeed-projects/recomputer-rk-llm/rkllm3/llm/minicpm5-2b:rk1820-w4a16
+```
+
+See the [RKLLM3 guide](rkllm3/README.md) for host setup, custom models, and
+the [RK3572 validation report](rkllm3/docs/rk3572.md). Build and publish with
+the **Build RKLLM3 environment image**, **Build RKLLM3 model images**, and
+**Publish RKLLM3 RK3572 model** workflows.
+
 ## Runtime
 
 The bundled RKLLM runtime is v1.3.1, with RKNN runtime and Toolkit Lite 2
@@ -185,7 +223,7 @@ include the updated runtime.
 ## Repository layout
 
 ```text
-app/                         API servers
+app/                         API servers (RKNN2)
 runtime/lib/                 ARM64 RKLLM/RKNN shared libraries
 runtime/wheels/              ARM64 Python runtime wheels
 models/<kind>/<id>/<board>/  Model metadata and download URLs
@@ -193,7 +231,13 @@ docker/Dockerfile            Reusable environment image
 docker/Dockerfile.model      Thin model image
 docker/entrypoint.sh         Runtime/model selection and validation
 scripts/                     Board frequency setup
-.github/workflows/           Environment and model image builds
+rkllm3/                      RKNN3 generation (RK182x / RK3572), self-contained
+rkllm3/docker/               RKLLM3 environment and model Dockerfiles
+rkllm3/models/               RKNN3 model metadata and download URLs
+rkllm3/runtime/              RKNN3 runtime package (RK3572 libs fetched)
+rkllm3/scripts/              RK3572 publish/test/upload helpers
+rkllm3/docs/                 RK3572 guide and Hugging Face package docs
+.github/workflows/           Environment and model image builds (rkllm3-*)
 docs/LLM.md                  LLM deployment guide
 docs/VLM.md                  VLM deployment guide
 tools/                       API performance test clients
@@ -220,6 +264,8 @@ and TLS are not included.
 ## References
 
 - [airockchip/rknn-llm](https://github.com/airockchip/rknn-llm)
+- [airockchip/rknn3-toolkit](https://github.com/airockchip/rknn3-toolkit)
+- [Hanzo-Huang/rkllm3-docker](https://github.com/Hanzo-Huang/rkllm3-docker) — upstream RKLLM3 packaging
 - [Seeed Studio reComputer](https://www.seeedstudio.com/reComputer.html)
 
 ## Community

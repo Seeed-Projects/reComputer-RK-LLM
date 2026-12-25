@@ -1,0 +1,14 @@
+FROM ubuntu:22.04
+ENV RKNN3_TRANSPORT=native RKNN3_RUNTIME_VERSION=1.1.0 \
+    LD_LIBRARY_PATH=/opt/rkllm3/lib MODEL_DIR=/app/models PORT=8080
+COPY runtime/rk3572/rkllm3-server /usr/bin/
+COPY runtime/rk3572/*.so /opt/rkllm3/lib/
+COPY docker/entrypoint.sh /app/docker-entrypoint.sh
+RUN chmod 0755 /usr/bin/rkllm3-server /app/docker-entrypoint.sh \
+    && { /usr/bin/rkllm3-server --version 2>&1 || true; } | grep -F 'version: 1.1.0p1 ('
+WORKDIR /app
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=180s --retries=18 \
+    CMD timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/"$PORT" && printf "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3 && read -r version status extra <&3 && [[ $status == 200 ]]'
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
+CMD ["serve"]
